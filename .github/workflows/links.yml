@@ -1,0 +1,46 @@
+name: Link check (reusable)
+
+# Checks links with lychee. Used for an offline check of local links in HTML/Markdown (the default) or,
+# by passing other arguments, for checking external URLs too.
+#
+#   on:
+#     push: { branches: [main] }
+#     pull_request:
+#   permissions:
+#     contents: read
+#   jobs:
+#     links:
+#       uses: pi0trdotsys/ci-workflows/.github/workflows/links.yml@<sha> # v1
+#       # with:
+#       #   args: --no-progress --max-retries 2 --accept 200,204,429 README.md
+on:
+  workflow_call:
+    inputs:
+      args:
+        description: "Arguments for lychee (--root-dir is added automatically). The default checks only local links, offline."
+        type: string
+        default: "--offline --no-progress '**/*.html' '**/*.md'"
+      fail:
+        description: "Fail the job when a broken link is found"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lychee:
+    name: lychee
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: ${{ inputs.args }} --root-dir ${{ github.workspace }}
+          fail: ${{ inputs.fail }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

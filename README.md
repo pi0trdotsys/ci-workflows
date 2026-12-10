@@ -1,0 +1,81 @@
+# ci-workflows
+
+Reusable GitHub Actions workflows (`on: workflow_call`) used across my repositories, so the same CI is not
+copied into every repo.
+
+| Workflow | What it does | Needs from the caller |
+| --- | --- | --- |
+| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Merges Dependabot PRs once all other workflow runs on the PR are green (Actions updates always, npm/bun only without a major bump, everything else is left for review) | trigger `pull_request`; permissions `contents: write`, `pull-requests: write`, `actions: read` |
+| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml) | Runs [actionlint](https://github.com/rhysd/actionlint) on `.github/workflows` | `contents: read` |
+| [`links.yml`](.github/workflows/links.yml) | Link check with [lychee](https://github.com/lycheeverse/lychee-action); offline check of local links by default | `contents: read` |
+
+All `uses:` inside these workflows are pinned to full commit SHAs (or an image digest), and every workflow
+asks for the minimum permissions. A called workflow can never have more permissions than its caller, so the
+caller declares them as shown below.
+
+Reference a workflow by a full commit SHA with the tag in a comment (Dependabot keeps both up to date):
+`uses: pi0trdotsys/ci-workflows/.github/workflows/<file>@<full sha> # v1`. The moving `v1` tag also works if
+you prefer to follow it.
+
+## dependabot-automerge
+
+```yaml
+name: Dependabot auto-merge
+on: pull_request
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+jobs:
+  automerge:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/dependabot-automerge.yml@<full sha> # v1
+```
+
+Inputs: `merge-method` (`squash` by default, or `merge` / `rebase`), `max-polls` (default `160`, 30 s apart).
+Use the plain `pull_request` event: `pull_request_target` is restricted on public repositories.
+
+## lint-workflows
+
+```yaml
+name: Lint workflows
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  actionlint:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/lint-workflows.yml@<full sha> # v1
+```
+
+Input: `args` (extra actionlint arguments, empty by default).
+
+## links
+
+```yaml
+name: Links
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  links:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/links.yml@<full sha> # v1
+    # with:
+    #   args: --no-progress --max-retries 2 --accept 200,204,429 README.md   # also check external URLs
+```
+
+Inputs: `args` (lychee arguments, default `--offline --no-progress '**/*.html' '**/*.md'`; `--root-dir` is added
+for you), `fail` (default `true`).
+
+## Why there is no Android workflow
+
+The Gradle jobs in my Android repos differ too much (variants, SDK/NDK setup, emulator tests, signing), so a
+generic one would just be a thin wrapper nobody benefits from.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,42 @@
+name: OSV-Scanner
+
+# Reusable workflow: scans lockfiles with OSV-Scanner.
+# - pull_request: compares the PR with its base branch and fails only on NEW vulnerabilities.
+# - any other event (schedule, push, workflow_dispatch): full scan that reports findings
+#   (code scanning alerts) but never fails the run, so pre-existing issues do not block anyone.
+
+on:
+  workflow_call:
+    inputs:
+      scan-args:
+        description: "osv-scanner arguments, one per line"
+        type: string
+        default: |-
+          -r
+          ./
+
+permissions: {}
+
+jobs:
+  pull-request:
+    name: Scan pull request (new vulnerabilities only)
+    if: github.event_name == 'pull_request'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: ${{ inputs.scan-args }}
+
+  scheduled:
+    name: Scan repository (report only)
+    if: github.event_name != 'pull_request'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: ${{ inputs.scan-args }}
+      fail-on-vuln: false

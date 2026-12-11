@@ -1,0 +1,21 @@
+name: Dependency checks
+
+# Self-test of the reusable dependency workflows (local references, so a PR tests its own version).
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/dependency-review.yml"
+      - ".github/workflows/osv-scanner.yml"
+      - ".github/workflows/dependency-checks.yml"
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  dependency-review:
+    uses: ./.github/workflows/dependency-review.yml
+  osv-scanner:
+    uses: ./.github/workflows/osv-scanner.yml

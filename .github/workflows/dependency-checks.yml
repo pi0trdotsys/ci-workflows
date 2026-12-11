@@ -1,6 +1,7 @@
 name: Dependency checks
 
-# Self-test of the reusable dependency workflows (local references, so a PR tests its own version).
+# Self-test of the OSV-Scanner reusable workflow (local reference, so a PR tests its own version).
+# dependency-review.yml is not called here: it needs the dependency graph, which is not enabled on this repo.
 
 on:
   pull_request:
@@ -15,7 +16,5 @@ permissions:
   security-events: write
 
 jobs:
-  dependency-review:
-    uses: ./.github/workflows/dependency-review.yml
   osv-scanner:
     uses: ./.github/workflows/osv-scanner.yml

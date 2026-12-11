@@ -8,6 +8,8 @@ copied into every repo.
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Merges Dependabot PRs once all other workflow runs on the PR are green (Actions updates always, npm/bun only without a major bump, everything else is left for review) | trigger `pull_request`; permissions `contents: write`, `pull-requests: write`, `actions: read` |
 | [`lint-workflows.yml`](.github/workflows/lint-workflows.yml) | Runs [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) (security audit) on `.github/workflows` | `contents: read` |
 | [`links.yml`](.github/workflows/links.yml) | Link check with [lychee](https://github.com/lycheeverse/lychee-action); offline check of local links by default | `contents: read` |
+| [`dependency-review.yml`](.github/workflows/dependency-review.yml) | Fails a PR that adds a dependency with a known high or critical vulnerability (licences are not checked) | trigger `pull_request`; `contents: read`; dependency graph enabled in the repo |
+| [`osv-scanner.yml`](.github/workflows/osv-scanner.yml) | [OSV-Scanner](https://github.com/google/osv-scanner-action) on lockfiles: PRs fail only on new vulnerabilities, scheduled/push runs only report | `actions: read`, `contents: read`, `security-events: write` |
 
 All `uses:` inside these workflows are pinned to full commit SHAs (or an image digest), and every workflow
 asks for the minimum permissions. A called workflow can never have more permissions than its caller, so the
@@ -85,6 +87,40 @@ jobs:
 
 Inputs: `args` (lychee arguments, default `--offline --no-progress '**/*.html' '**/*.md'`; `--root-dir` is added
 for you), `fail` (default `true`).
+
+## dependency-review
+
+```yaml
+name: Dependency review
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  dependency-review:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/dependency-review.yml@<full sha> # v1
+```
+
+Input: `fail-on-severity` (`high` by default). No PR comment is written, the result is in the job summary.
+
+## osv-scanner
+
+```yaml
+name: OSV-Scanner
+on:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+jobs:
+  osv-scanner:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/osv-scanner.yml@<full sha> # v1
+```
+
+On `pull_request` only vulnerabilities that the PR introduces fail the run; on every other event it is a full
+scan that uploads the findings to code scanning and never fails. Input: `scan-args` (default `-r ./`).
 
 ## Why there is no Android workflow
 

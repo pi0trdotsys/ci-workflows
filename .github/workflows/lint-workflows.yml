@@ -1,6 +1,12 @@
 name: Lint workflows (reusable)
 
-# Runs actionlint over the caller's .github/workflows. The image is pinned by digest (actionlint 1.7.12).
+# Static analysis of the caller's .github/workflows, two independent jobs:
+#   actionlint - syntax, expressions, shellcheck. The image is pinned by digest (actionlint 1.7.12).
+#   zizmor     - security audit (template injection, excessive permissions, unpinned actions, artipacked,
+#                cache poisoning ...). Pinned zizmor 1.33.1 via zizmorcore/zizmor-action. Plain text and
+#                annotations only (no SARIF upload), so the default read-only token is enough. Collects
+#                workflows only (Dependabot config is out of scope). Per-repo exceptions go in
+#                .github/zizmor.yml, with a comment saying why.
 #
 #   on:
 #     push: { branches: [main] }
@@ -17,6 +23,14 @@ on:
         description: "Extra arguments for actionlint (for example -ignore 'SC2086')"
         type: string
         default: ""
+      zizmor:
+        description: "Run the zizmor job"
+        type: boolean
+        default: true
+      zizmor-min-severity:
+        description: "Lowest zizmor severity to report: informational, low, medium or high"
+        type: string
+        default: "medium"
 
 permissions:
   contents: read
@@ -39,3 +53,21 @@ jobs:
           docker run --rm -v "$PWD:/repo" --workdir /repo \
             rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color $EXTRA_ARGS
+
+  zizmor:
+    name: zizmor
+    if: ${{ inputs.zizmor }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          collect: workflows
+          min-severity: ${{ inputs.zizmor-min-severity }}
+          advanced-security: false
+          annotations: true

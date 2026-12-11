@@ -6,7 +6,7 @@ copied into every repo.
 | Workflow | What it does | Needs from the caller |
 | --- | --- | --- |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Merges Dependabot PRs once all other workflow runs on the PR are green (Actions updates always, npm/bun only without a major bump, everything else is left for review) | trigger `pull_request`; permissions `contents: write`, `pull-requests: write`, `actions: read` |
-| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml) | Runs [actionlint](https://github.com/rhysd/actionlint) on `.github/workflows` | `contents: read` |
+| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml) | Runs [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) (security audit) on `.github/workflows` | `contents: read` |
 | [`links.yml`](.github/workflows/links.yml) | Link check with [lychee](https://github.com/lycheeverse/lychee-action); offline check of local links by default | `contents: read` |
 
 All `uses:` inside these workflows are pinned to full commit SHAs (or an image digest), and every workflow
@@ -49,7 +49,22 @@ jobs:
     uses: pi0trdotsys/ci-workflows/.github/workflows/lint-workflows.yml@<full sha> # v1
 ```
 
-Input: `args` (extra actionlint arguments, empty by default).
+Two jobs, `actionlint` and `zizmor`. Inputs: `args` (extra actionlint arguments, empty by default), `zizmor`
+(`true` by default, `false` skips that job), `zizmor-min-severity` (`medium` by default; `low` also reports
+style hints such as `self-repository`).
+
+zizmor runs with the default read-only token (online audits such as impostor commits and known-vulnerable
+actions included) and reports as plain text plus PR annotations. There is no SARIF upload to code scanning,
+because that needs `security-events: write` in the caller; add it yourself if you want it. Only workflows are
+collected, not `dependabot.yml`. Known and accepted findings go into `.github/zizmor.yml` in the calling repo,
+each with a comment saying why, for example:
+
+```yaml
+rules:
+  cache-poisoning:
+    ignore:
+      - release.yml:42:9 # release build may read the build cache; only runs on tags, no cache is ever written from PRs
+```
 
 ## links
 

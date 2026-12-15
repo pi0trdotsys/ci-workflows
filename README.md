@@ -135,8 +135,20 @@ Versions are cut by [release-please](https://github.com/googleapis/release-pleas
 3. Merging creates the tag `vX.Y.Z` and the GitHub release, and the workflow then moves the major tag (`v1`)
    to the same commit.
 
-A breaking change to inputs, required permissions or job names must go out as a new major version
-(`feat!:`), so callers pinned to `v1.x` keep working until they choose to move.
+Rule: a breaking change to inputs, required permissions or job names must be released as a new major version
+(`feat!:` or a `BREAKING CHANGE:` footer), never inside `v1`, so callers pinned to `v1.x` keep working until they choose to move.
+The `PR title` check enforces the Conventional Commits title that this depends on.
+
+If the release PR shows no checks (a PR created with the default token starts no workflows, and the
+`trigger-checks` job normally starts them for it), run them by hand on the release branch:
+
+```sh
+gh workflow run ci.yml --ref release-please--branches--main
+gh workflow run codeql.yml --ref release-please--branches--main
+```
+
+or use "Run workflow" on the CI and CodeQL pages in the Actions tab, choosing that branch. The check names are
+the same as on a normal PR, so branch protection accepts them.
 
 ### How callers pin
 

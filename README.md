@@ -16,7 +16,7 @@ asks for the minimum permissions. A called workflow can never have more permissi
 caller declares them as shown below.
 
 Reference a workflow by a full commit SHA with the tag in a comment (Dependabot keeps both up to date):
-`uses: pi0trdotsys/ci-workflows/.github/workflows/<file>@<full sha> # v1`. The moving `v1` tag also works if
+`uses: pi0trdotsys/ci-workflows/.github/workflows/<file>@<full sha> # v1.1.0`. The moving `v1` tag also works if
 you prefer to follow it.
 
 ## dependabot-automerge
@@ -121,6 +121,37 @@ jobs:
 
 On `pull_request` only vulnerabilities that the PR introduces fail the run; on every other event it is a full
 scan that uploads the findings to code scanning and never fails. Input: `scan-args` (default `-r ./`).
+
+## Releases and versions
+
+Versions are cut by [release-please](https://github.com/googleapis/release-please) from
+[Conventional Commits](https://www.conventionalcommits.org) on `main`:
+
+1. Merge changes with a Conventional Commits title (squash merges use the PR title): `feat:` bumps the minor
+   version, `fix:` the patch version, `feat!:` or a `BREAKING CHANGE:` footer the major version. `ci:`,
+   `docs:` and `chore:` do not release anything.
+2. release-please keeps one open PR named `chore(main): release X.Y.Z` with the changelog. To cut the version,
+   merge that PR.
+3. Merging creates the tag `vX.Y.Z` and the GitHub release, and the workflow then moves the major tag (`v1`)
+   to the same commit.
+
+A breaking change to inputs, required permissions or job names must go out as a new major version
+(`feat!:`), so callers pinned to `v1.x` keep working until they choose to move.
+
+### How callers pin
+
+Pin a full commit SHA and keep the version in a comment:
+
+```yaml
+uses: pi0trdotsys/ci-workflows/.github/workflows/lint-workflows.yml@<full sha> # v1.1.0
+```
+
+### How the update arrives
+
+Callers have the `github-actions` ecosystem in `.github/dependabot.yml`. When a new `vX.Y.Z` tag appears,
+Dependabot opens a PR that changes the SHA and the version comment together (usually inside its `actions`
+group), the caller's own checks run on it, and `dependabot-automerge.yml` merges it once they are green.
+The moving `v1` tag is only for callers that deliberately follow it instead of pinning a SHA.
 
 ## Why there is no Android workflow
 

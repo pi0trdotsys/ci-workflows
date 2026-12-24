@@ -42,10 +42,11 @@ Use the plain `pull_request` event: `pull_request_target` is restricted on publi
 ```yaml
 name: Release
 on: workflow_dispatch
-permissions:
-  contents: write
+permissions: {}
 jobs:
   release:
+    permissions:
+      contents: write
     uses: pi0trdotsys/ci-workflows/.github/workflows/android-release.yml@<full sha> # v1
     with:
       name: my-app
@@ -195,10 +196,11 @@ Dependabot opens a PR that changes the SHA and the version comment together (usu
 group), the caller's own checks run on it, and `dependabot-automerge.yml` merges it once they are green.
 The moving `v1` tag is only for callers that deliberately follow it instead of pinning a SHA.
 
-## Why there is no Android workflow
+## Why there is no Android test workflow
 
-The Gradle jobs in my Android repos differ too much (variants, SDK/NDK setup, emulator tests, signing), so a
-generic one would just be a thin wrapper nobody benefits from.
+The Gradle jobs that test pull requests in my Android repos differ too much (variants, SDK/NDK setup, emulator
+tests), so a generic one would just be a thin wrapper nobody benefits from. Publishing is the same everywhere, so
+that part is shared: see [android-release](#android-release).
 
 ## License
 

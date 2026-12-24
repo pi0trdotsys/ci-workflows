@@ -10,6 +10,7 @@ copied into every repo.
 | [`links.yml`](.github/workflows/links.yml) | Link check with [lychee](https://github.com/lycheeverse/lychee-action); offline check of local links by default | `contents: read` |
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml) | Fails a PR that adds a dependency with a known high or critical vulnerability (licences are not checked) | trigger `pull_request`; `contents: read`; dependency graph enabled in the repo |
 | [`osv-scanner.yml`](.github/workflows/osv-scanner.yml) | [OSV-Scanner](https://github.com/google/osv-scanner-action) on lockfiles: PRs fail only on new vulnerabilities, scheduled/push runs only report | `actions: read`, `contents: read`, `security-events: write` |
+| [`android-release.yml`](.github/workflows/android-release.yml) | Builds, signs and publishes an Android app as a GitHub release for its in-app updates; refuses a release without a list of changes, with a lower version or with a different signing key | trigger `workflow_dispatch`; `contents: write`; four signing secrets; `CHANGELOG.md` |
 
 All `uses:` inside these workflows are pinned to full commit SHAs (or an image digest), and every workflow
 asks for the minimum permissions. A called workflow can never have more permissions than its caller, so the
@@ -35,6 +36,35 @@ jobs:
 
 Inputs: `merge-method` (`squash` by default, or `merge` / `rebase`), `max-polls` (default `160`, 30 s apart).
 Use the plain `pull_request` event: `pull_request_target` is restricted on public repositories.
+
+## android-release
+
+```yaml
+name: Release
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  release:
+    uses: pi0trdotsys/ci-workflows/.github/workflows/android-release.yml@<full sha> # v1
+    with:
+      name: my-app
+      # Capacitor apps only: builds the web part first
+      web-build: bun install --frozen-lockfile && bun run build && bunx cap sync android
+    secrets:
+      keystore: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+      key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+To publish a version: raise `versionName` and `versionCode`, add a `## <version>` section with the changes to
+`CHANGELOG.md`, merge, and start the workflow. The section becomes the description of the release, which the app
+shows to the user before it updates. The APK does not have to be signed by Gradle; the workflow signs it in a
+separate job, so the build never sees the key.
+
+Inputs: `name` (required), `working-directory` (`android`), `web-build`, `gradle-tasks`, `apk`, `java-version`
+(`21`), `changelog` (`CHANGELOG.md`), `allow-new-key` (`false`).
 
 ## lint-workflows
 

@@ -1,0 +1,197 @@
+# Publishes a new version of an Android app as a GitHub release, in the shape the in-app updates expect: one APK
+# signed with the same key as the previous release, and a description that lists what changed (from CHANGELOG.md).
+#
+# It refuses to publish when the list of changes is missing, the version was not raised, or the signing key differs
+# from the previous release, because Android would then reject the update on the phone.
+#
+# The app is built in a job without secrets and without write access. Only the finished APK reaches the job that
+# holds the signing key, so a build plugin or an npm package can never read it.
+name: Android release
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Start of the APK file name, for example push-pal
+        type: string
+        required: true
+      working-directory:
+        description: Folder with gradlew
+        type: string
+        default: android
+      web-build:
+        description: Command run in the repository root before Gradle, for apps with a web part (Capacitor). Bun is installed only when it is set.
+        type: string
+        default: ""
+      gradle-tasks:
+        description: Gradle tasks that test the app and build the APK
+        type: string
+        default: ":app:testDebugUnitTest :app:assembleRelease"
+      apk:
+        description: Path of the built APK inside the working directory; it has to match exactly one file
+        type: string
+        default: app/build/outputs/apk/release/*.apk
+      java-version:
+        type: string
+        default: "21"
+      changelog:
+        type: string
+        default: CHANGELOG.md
+      allow-new-key:
+        description: Publish although the signing key differs from the previous release. Everybody then has to uninstall the app once and loses its data.
+        type: boolean
+        default: false
+    secrets:
+      keystore:
+        description: The keystore file in base64
+        required: true
+      keystore-password:
+        required: true
+      key-alias:
+        required: true
+      key-password:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - if: inputs.web-build != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Build the web part
+        if: inputs.web-build != ''
+        env:
+          WEB_BUILD: ${{ inputs.web-build }}
+        run: bash -euo pipefail -c "$WEB_BUILD"
+      - name: Test and build the APK
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TASKS: ${{ inputs.gradle-tasks }}
+          APK: ${{ inputs.apk }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          bash ./gradlew --console=plain "${tasks[@]}"
+          mapfile -t found < <(compgen -G "$APK")
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "::error::Expected one APK at $APK, found ${#found[@]}"
+            exit 1
+          fi
+          cp "${found[0]}" "$RUNNER_TEMP/app.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: ${{ runner.temp }}/app.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Check, sign and publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: release
+      - name: Read the version and its list of changes
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+          "$tools/aapt2" dump badging release/app.apk > release/badging.txt
+          python3 - <<'PY'
+          import os, re, sys
+
+          badging = open("release/badging.txt", encoding="utf-8").read()
+          package, code, version = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging).groups()
+          if not re.fullmatch(r"\d+(\.\d+){0,3}(-[0-9A-Za-z.-]+)?", version):
+              sys.exit(f"::error::Version {version!r} is not a number the app can compare")
+          text = open(os.environ["CHANGELOG"], encoding="utf-8").read()
+          section = re.search(rf"^##\s+\[?v?{re.escape(version)}(?![\w.-]).*?$\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+          notes = section.group(1).strip() if section else ""
+          if not re.search(r"^\s*[-*+]\s+\S", notes, re.M):
+              sys.exit(f"::error file={os.environ['CHANGELOG']}::No list of changes for {version}. Add a '## {version}' section with at least one '- ' line.")
+          open("release/notes.md", "w", encoding="utf-8").write(notes + "\n")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"PACKAGE={package}\nCODE={code}\nVERSION={version}\n")
+          print(f"{package} {version} ({code})\n\n{notes}")
+          PY
+      - name: Sign
+        env:
+          APP: ${{ inputs.name }}
+          KEYSTORE: ${{ secrets.keystore }}
+          KEYSTORE_PASSWORD: ${{ secrets.keystore-password }}
+          KEY_ALIAS: ${{ secrets.key-alias }}
+          KEY_PASSWORD: ${{ secrets.key-password }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The signing key is missing. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD in the repository's Actions secrets."
+            exit 1
+          fi
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          (umask 077; printf %s "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.keystore")
+          apk="release/$APP-$VERSION.apk"
+          "$TOOLS/zipalign" -f -P 16 4 release/app.apk release/aligned.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out "$apk" release/aligned.apk
+          echo "APK=$apk" >> "$GITHUB_ENV"
+      - name: Compare with the previous release
+        env:
+          ALLOW_NEW_KEY: ${{ inputs.allow-new-key }}
+        run: |
+          key() { "$TOOLS/apksigner" verify --print-certs "$1" | sed -n 's/^Signer .*certificate SHA-256 digest: //p' | sort -u; }
+          new=$(key "$APK")
+          test -n "$new"
+          if gh release view "v$VERSION" --json tagName > /dev/null 2>&1; then
+            echo "::error::Version $VERSION is already published. Raise versionName and versionCode."
+            exit 1
+          fi
+          previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [ -z "$previous" ]; then
+            echo "This is the first release."
+            exit 0
+          fi
+          mkdir previous
+          gh release download "$previous" --pattern '*.apk' --dir previous || { echo "::warning::$previous has no APK to compare with"; exit 0; }
+          same=""
+          for old in previous/*.apk; do
+            [ "$(key "$old")" = "$new" ] && same="$old"
+          done
+          if [ -z "$same" ] && [ "$ALLOW_NEW_KEY" != "true" ]; then
+            echo "::error::The signing key differs from $previous, so phones would refuse this update."
+            exit 1
+          fi
+          if [ -n "$same" ]; then
+            old_code=$("$TOOLS/aapt2" dump badging "$same" | sed -n "s/^package: .* versionCode='\([0-9]*\)'.*/\1/p")
+            if [ "$CODE" -le "$old_code" ]; then
+              echo "::error::versionCode $CODE is not higher than $old_code in $previous"
+              exit 1
+            fi
+          fi
+      # A draft first, so nobody is offered a release without its APK.
+      - name: Publish
+        run: |
+          gh release create "v$VERSION" "$APK" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file release/notes.md
+          gh release edit "v$VERSION" --draft=false --latest

@@ -161,7 +161,7 @@ jobs:
         env:
           ALLOW_NEW_KEY: ${{ inputs.allow-new-key }}
         run: |
-          key() { "$TOOLS/apksigner" verify --print-certs "$1" | sed -n 's/^Signer .*certificate SHA-256 digest: //p' | sort -u; }
+          key() { "$TOOLS/apksigner" verify --print-certs "$1" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u; }
           new=$(key "$APK")
           test -n "$new"
           if gh release view "v$VERSION" --json tagName > /dev/null 2>&1; then
